@@ -138,23 +138,19 @@ object WebSocketClient {
             .map(_.merge)
 
         override def sendText(text: String): F[Unit] =
-          F.delay(ws.send(text))
+          F.delay(ws.send(text)).adaptError { case e: js.JavaScriptException =>
+            new WebSocketException(e.getMessage)
+          }
 
         override def sendBinary(bytes: ByteVector): F[Unit] =
-          F.delay(ws.send(bytes.toJSArrayBuffer))
-
-        def send(wsf: WSDataFrame): F[Unit] = errorOr {
-          wsf match {
-            case WSFrame.Text(data, true) => sendText(data)
-            case WSFrame.Binary(data, true) => sendBinary(data)
-            case _ =>
-              F.raiseError(new IllegalArgumentException("DataFrames cannot be fragmented"))
+          F.delay(ws.send(bytes.toJSArrayBuffer)).adaptError { case e: js.JavaScriptException =>
+            new WebSocketException(e.getMessage)
           }
-        }
 
-        private def errorOr(fu: F[Unit]): F[Unit] = error.tryGet.flatMap {
-          case Some(error) => F.rethrow[Unit, Throwable](error.pure.widen)
-          case None => fu
+        def send(wsf: WSDataFrame): F[Unit] = wsf match {
+          case WSFrame.Text(data, true) => sendText(data)
+          case WSFrame.Binary(data, true) => sendBinary(data)
+          case _ => F.raiseError(new IllegalArgumentException("DataFrames cannot be fragmented"))
         }
 
         def sendMany[G[_]: Foldable, A <: WSDataFrame](wsfs: G[A]): F[Unit] =
